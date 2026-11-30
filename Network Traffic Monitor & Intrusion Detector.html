@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Network Traffic Monitor & Intrusion Detector</title>
+<style>
+:root{--bg:#f3f5f4;--surf:#fff;--ink:#14201c;--mut:#5c6b66;--line:#d6ddda;--ok:#0b7a5a;--warn:#b86a00;--bad:#c22a3a;--acc:#0b5ea8;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1513;--surf:#16201d;--ink:#e3ece8;--mut:#8fa19a;--line:#2a3833;--ok:#3fd1a0;--warn:#f0a73a;--bad:#ff6b7a;--acc:#6db6ff;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1513;--surf:#16201d;--ink:#e3ece8;--mut:#8fa19a;--line:#2a3833;--ok:#3fd1a0;--warn:#f0a73a;--bad:#ff6b7a;--acc:#6db6ff;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.55rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1rem;margin:0 0 10px}
+p.sub{margin:0 0 18px;color:var(--mut);max-width:70ch}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px}
+.box{background:var(--surf);border:1px solid var(--line);border-radius:8px;padding:14px}
+.stat b{display:block;font-size:1.7rem;font-variant-numeric:tabular-nums}
+.stat span{color:var(--mut);font-size:.85rem}
+.grid{display:grid;gap:14px;grid-template-columns:2fr 1fr}
+@media(max-width:800px){.grid{grid-template-columns:1fr}}
+canvas{width:100%;height:210px;display:block}
+button{font:inherit;border:1px solid var(--line);background:var(--surf);color:var(--ink);padding:7px 12px;border-radius:6px;cursor:pointer}
+button:hover{border-color:var(--acc)}button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.on{background:var(--bad);border-color:var(--bad);color:#fff}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+label{display:flex;justify-content:space-between;gap:8px;font-size:.88rem;margin:8px 0 2px}
+input[type=range]{width:100%}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.82rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:600}
+.alert{padding:8px 10px;border-left:4px solid var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent);margin-bottom:8px;border-radius:0 6px 6px 0;font-size:.88rem}
+.alert.w{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.alert small{display:block;color:var(--mut)}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:.75rem;border:1px solid var(--line)}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+.empty{color:var(--mut);font-size:.88rem}
+textarea{width:100%;min-height:90px;font:12px ui-monospace,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px}
+ul.n{margin:0;padding-left:18px;color:var(--mut);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Network traffic monitor & intrusion detector</h1>
+<p class="sub">A simulated network where normal traffic flows and attacks can be launched. Every second the detector inspects the packets, applies rule-based checks, raises alerts and can block the attacker’s IP.</p>
+
+<div class="row">
+<div class="box stat"><b id="sPps">0</b><span>packets per second</span></div>
+<div class="box stat"><b id="sTot">0</b><span>packets inspected</span></div>
+<div class="box stat"><b id="sAl" class="bad">0</b><span>alerts raised</span></div>
+<div class="box stat"><b id="sBl">0</b><span>packets dropped by firewall</span></div>
+</div>
+
+<div class="grid">
+<div class="box">
+<h2>Live traffic (last 60 seconds)</h2>
+<canvas id="cv" width="700" height="210"></canvas>
+<div class="ctl" style="margin-top:12px">
+<button id="bRun" class="pri">Pause</button>
+<button data-atk="syn">Launch SYN flood</button>
+<button data-atk="scan">Launch port scan</button>
+<button data-atk="brute">Launch SSH brute force</button>
+<button id="bClr">Reset</button>
+</div>
+</div>
+<div class="box">
+<h2>Detection rules</h2>
+<label>SYN packets per IP / sec <b id="vSyn">60</b></label><input type="range" id="tSyn" min="20" max="200" value="60">
+<label>Distinct ports per IP / sec <b id="vScan">15</b></label><input type="range" id="tScan" min="5" max="50" value="15">
+<label>Failed SSH logins per IP / sec <b id="vBr">10</b></label><input type="range" id="tBr" min="3" max="30" value="10">
+<label><span>Auto-block attacker IP</span><input type="checkbox" id="auto" checked></label>
+</div>
+</div>
+
+<div class="grid" style="margin-top:14px">
+<div class="box">
+<h2>Alerts</h2>
+<div id="alerts"><p class="empty">No alerts yet. Launch an attack to test the detector.</p></div>
+</div>
+<div class="box">
+<h2>Firewall blocklist</h2>
+<div id="blk"><p class="empty">No IPs blocked.</p></div>
+</div>
+</div>
+
+<div class="box" style="margin-top:14px">
+<h2>Recent packets</h2>
+<div class="scroll"><table><thead><tr><th>Time</th><th>Source</th><th>Destination</th><th>Port</th><th>Flag</th><th>Status</th></tr></thead><tbody id="pk"></tbody></table></div>
+</div>
+
+<div class="box" style="margin-top:14px">
+<h2>Analyse a traffic log</h2>
+<p class="empty" style="margin-top:0">Paste lines as <code>srcIP,dstPort,flag</code> for one second of traffic (flag: SYN, ACK or FAIL). The same rules are applied.</p>
+<textarea id="log">10.0.0.5,443,ACK
+10.0.0.5,443,ACK
+203.0.113.9,80,SYN
+203.0.113.9,80,SYN</textarea>
+<div class="ctl" style="margin-top:8px"><button id="bAn" class="pri">Analyse log</button></div>
+<div id="anOut" class="empty">Result appears here.</div>
+</div>
+
+<div class="box" style="margin-top:14px">
+<h2>How the project works</h2>
+<ul class="n">
+<li>Packet generator: creates normal web, DNS and mail traffic from internal hosts, plus attack traffic when launched.</li>
+<li>SYN flood rule: one IP sending more SYN packets per second than the threshold (denial of service).</li>
+<li>Port scan rule: one IP touching many different ports in one second (reconnaissance).</li>
+<li>Brute force rule: one IP with many failed logins to port 22 in one second (credential guessing).</li>
+<li>Response: alert, then firewall block. This is a simplified, signature and threshold based IDS/IPS.</li>
+</ul>
+</div>
+</main>
+
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var N=60,hist=[],tot=0,alerts=0,dropped=0,running=true,blocked={},atk={syn:0,scan:0,brute:0},recent=[];
+var NORMAL=[80,443,53,25,993,8080],HOSTS=[];
+for(var i=2;i<20;i++)HOSTS.push('10.0.0.'+i);
+function rnd(n){return Math.floor(Math.random()*n)}
+function pick(a){return a[rnd(a.length)]}
+function pkt(s,p,f){return{s:s,d:'10.0.0.1',p:p,f:f}}
+function gen(){
+ var o=[],n=15+rnd(20);
+ for(var i=0;i<n;i++)o.push(pkt(pick(HOSTS),pick(NORMAL),Math.random()<.2?'SYN':'ACK'));
+ if(atk.syn>0){for(var i=0;i<150;i++)o.push(pkt('203.0.113.9',80,'SYN'));atk.syn--}
+ if(atk.scan>0){for(var i=0;i<40;i++)o.push(pkt('198.51.100.7',1000+rnd(60000),'SYN'));atk.scan--}
+ if(atk.brute>0){for(var i=0;i<25;i++)o.push(pkt('192.0.2.44',22,'FAIL'));atk.brute--}
+ return o;
+}
+function analyse(ps,th){
+ var m={},res=[];
+ ps.forEach(function(x){var e=m[x.s]||(m[x.s]={syn:0,ports:{},fail:0});
+  if(x.f==='SYN')e.syn++;
+  if(x.f==='FAIL'&&x.p==22)e.fail++;
+  e.ports[x.p]=1});
+ for(var ip in m){var e=m[ip],np=Object.keys(e.ports).length;
+  if(e.syn>th.syn)res.push({ip:ip,t:'SYN flood',d:e.syn+' SYN packets in 1s (limit '+th.syn+')'});
+  if(np>th.scan)res.push({ip:ip,t:'Port scan',d:np+' distinct ports in 1s (limit '+th.scan+')'});
+  if(e.fail>th.br)res.push({ip:ip,t:'SSH brute force',d:e.fail+' failed logins in 1s (limit '+th.br+')'});}
+ return res;
+}
+function th(){return{syn:+$('tSyn').value,scan:+$('tScan').value,br:+$('tBr').value}}
+function now(){return new Date().toLocaleTimeString()}
+function tick(){
+ if(!running)return;
+ var all=gen(),pass=[];
+ all.forEach(function(x){if(blocked[x.s])dropped++;else pass.push(x)});
+ tot+=pass.length;
+ hist.push(pass.length);if(hist.length>N)hist.shift();
+ var found=analyse(pass,th());
+ found.forEach(function(r){
+  alerts++;
+  var a=document.createElement('div');a.className='alert';
+  a.innerHTML='<b>'+r.t+'</b> from '+r.ip+'<small>'+r.d+' at '+now()+'</small>';
+  var box=$('alerts');if(box.querySelector('.empty'))box.innerHTML='';
+  box.insertBefore(a,box.firstChild);
+  while(box.children.length>20)box.removeChild(box.lastChild);
+  if($('auto').checked&&!blocked[r.ip]){blocked[r.ip]=r.t;drawBlk()}
+ });
+ pass.slice(0,6).forEach(function(x){recent.unshift([now(),x.s,x.d,x.p,x.f,'Allowed'])});
+ var shown=all.filter(function(x){return blocked[x.s]}).slice(0,3);
+ shown.forEach(function(x){recent.unshift([now(),x.s,x.d,x.p,x.f,'Blocked'])});
+ recent=recent.slice(0,14);
+ $('pk').innerHTML=recent.map(function(r){return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td><td>'+r[3]+'</td><td>'+r[4]+'</td><td class="'+(r[5]==='Blocked'?'bad':'ok')+'">'+r[5]+'</td></tr>'}).join('');
+ $('sPps').textContent=pass.length;$('sTot').textContent=tot;$('sAl').textContent=alerts;$('sBl').textContent=dropped;
+ draw();
+}
+function drawBlk(){
+ var k=Object.keys(blocked);
+ $('blk').innerHTML=k.length?k.map(function(ip){return '<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px"><span><b>'+ip+'</b> <span class="tag">'+blocked[ip]+'</span></span><button data-un="'+ip+'">Unblock</button></div>'}).join(''):'<p class="empty">No IPs blocked.</p>';
+}
+function draw(){
+ var c=$('cv'),x=c.getContext('2d'),w=c.width,h=c.height,cs=getComputedStyle(document.documentElement);
+ x.clearRect(0,0,w,h);
+ var max=Math.max(100,Math.max.apply(null,hist)*1.15);
+ x.strokeStyle=cs.getPropertyValue('--line');x.fillStyle=cs.getPropertyValue('--mut');x.font='11px sans-serif';x.lineWidth=1;
+ for(var g=0;g<=4;g++){var y=h-20-(h-30)*g/4;x.beginPath();x.moveTo(36,y);x.lineTo(w,y);x.stroke();x.fillText(Math.round(max*g/4),2,y+4)}
+ x.strokeStyle=cs.getPropertyValue('--acc');x.lineWidth=2;x.beginPath();
+ hist.forEach(function(v,i){var px=36+(w-40)*i/(N-1),py=h-20-(h-30)*v/max;i?x.lineTo(px,py):x.moveTo(px,py)});
+ x.stroke();
+ x.fillStyle=cs.getPropertyValue('--mut');x.fillText('60 s ago',36,h-4);x.fillText('now',w-26,h-4);
+}
+document.querySelectorAll('[data-atk]').forEach(function(b){b.onclick=function(){atk[b.dataset.atk]=6}});
+$('bRun').onclick=function(){running=!running;this.textContent=running?'Pause':'Resume'};
+$('bClr').onclick=function(){hist=[];tot=alerts=dropped=0;blocked={};atk={syn:0,scan:0,brute:0};recent=[];$('alerts').innerHTML='<p class="empty">No alerts yet. Launch an attack to test the detector.</p>';$('pk').innerHTML='';drawBlk();['sPps','sTot','sAl','sBl'].forEach(function(i){$(i).textContent=0});draw()};
+$('blk').onclick=function(e){var u=e.target.dataset.un;if(u){delete blocked[u];drawBlk()}};
+[['tSyn','vSyn'],['tScan','vScan'],['tBr','vBr']].forEach(function(p){$(p[0]).oninput=function(){$(p[1]).textContent=this.value}});
+$('bAn').onclick=function(){
+ var ps=$('log').value.split('\n').map(function(l){var a=l.trim().split(',');return a.length>=3?{s:a[0].trim(),p:+a[1],f:a[2].trim().toUpperCase()}:null}).filter(Boolean);
+ var r=analyse(ps,th());
+ $('anOut').className=r.length?'':'ok';
+ $('anOut').innerHTML=ps.length+' packets read. '+(r.length?r.map(function(x){return '<div class="alert"><b>'+x.t+'</b> from '+x.ip+'<small>'+x.d+'</small></div>'}).join(''):'No attacks detected.');
+};
+setInterval(tick,1000);draw();
+})();
+</script>
+</body>
+</html>
